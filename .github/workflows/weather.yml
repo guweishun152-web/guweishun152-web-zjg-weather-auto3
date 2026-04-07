@@ -1,0 +1,52 @@
+name: 张家港每日7:30天气推送
+on:
+  schedule:
+    - cron: '30 23 * * *'
+  workflow_dispatch:
+
+jobs:
+  push_weather:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 天气推送（终极兜底版）
+        run: |
+          set -euo pipefail
+
+          # 1. 打印密钥（仅调试用，成功后可删除）
+          echo "WX_APPID: ${{ secrets.WX_APPID }}"
+          echo "WX_APPSECRET: ${{ secrets.WX_APPSECRET }}"
+          echo "WEATHER_KEY: ${{ secrets.WEATHER_KEY }}"
+
+          # 2. 获取微信access_token
+          TOKEN_RESP=$(curl -s "https://api.weixin.qq.com/cgi-bin/token?grant_type=client_credential&appid=${{ secrets.WX_APPID }}&secret=${{ secrets.WX_APPSECRET }}")
+          echo "微信Token响应: $TOKEN_RESP"
+          
+          ACCESS_TOKEN=$(echo "$TOKEN_RESP" | grep -o '"access_token":"[^"]*"' | cut -d '"' -f 4)
+          if [ -z "$ACCESS_TOKEN" ]; then
+            echo "❌ 获取微信token失败！请检查WX_APPID/WX_APPSECRET"
+            exit 1
+          fi
+          echo "✅ access_token获取成功: $ACCESS_TOKEN"
+
+          # 3. 获取张家港天气（城市ID 101190209）
+          WEATHER_URL="https://devapi.qweather.com/v7/weather/now?location=101190209&key=${{ secrets.WEATHER_KEY }}"
+          echo "天气请求URL: $WEATHER_URL"
+          
+          WEATHER_RESP=$(curl -s "$WEATHER_URL")
+          echo "和风天气完整响应: $WEATHER_RESP"
+          
+          WEATHER=$(echo "$WEATHER_RESP" | grep -o '"text":"[^"]*"' | cut -d '"' -f 4)
+          TEMP=$(echo "$WEATHER_RESP" | grep -o '"temp":"[^"]*"' | cut -d '"' -f 4)
+
+          if [ -z "$WEATHER" ] || [ -z "$TEMP" ]; then
+            echo "❌ 获取天气失败！请检查WEATHER_KEY是否正确"
+            exit 1
+          fi
+          echo "✅ 天气获取成功: $WEATHER, $TEMP℃"
+
+          # 4. 推送微信文本消息
+          curl -s "https://api.weixin.qq.com/cgi-bin/message/custom/send?access_token=$ACCESS_TOKEN" \
+            -H "Content-Type: application/json" \
+            -d '{"touser":"@all","msgtype":"text","text":{"content":"早上好☀️\n张家港今日天气：'"$WEATHER"'\n当前温度：'"$TEMP"'℃\n祝你今天元气满满！"}}'
+
+          echo "🎉 天气推送任务全部完成！"
